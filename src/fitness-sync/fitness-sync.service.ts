@@ -86,24 +86,48 @@ export class FitnessSyncService {
       );
     }
 
-    const existing = await this.syncEventRepository.findOne({
-      where: {
+    // FIX 1: Atomically claim the sync identity using INSERT ... ON CONFLICT DO NOTHING.
+    // How it works: Replaces the non-atomic findOne() -> save() check. If two requests arrive
+    // simultaneously with the same key, PostgreSQL only inserts one and silently ignores the
+    // second instead of throwing a 500 duplicate key error.
+    const insertResult = await this.syncEventRepository
+      .createQueryBuilder()
+      .insert()
+      .into(FitnessSyncEvent)
+      .values({
         user: { id: userId },
         source: dto.source,
         record_type: dto.record_type,
         external_record_id: dto.external_record_id,
-      },
-      relations: { activity_record: true },
-    });
+        payload: dto as unknown as Record<string, unknown>,
+        activity_record: null,
+      })
+      .orIgnore()
+      .returning('id')
+      .execute();
 
-    if (existing) {
+    const syncEventId: string | undefined = insertResult.raw[0]?.id;
+
+    // FIX 2: If no ID was returned, the record already existed (or another concurrent request just claimed it).
+    // Safely return 'skipped' before creating any duplicate ActivityRecord or double-counting calories.
+    if (!syncEventId) {
+      const existing = await this.syncEventRepository.findOne({
+        where: {
+          user: { id: userId },
+          source: dto.source,
+          record_type: dto.record_type,
+          external_record_id: dto.external_record_id,
+        },
+        relations: { activity_record: true },
+      });
+
       return {
         status: 'skipped',
         reason: 'duplicate_external_record',
         source: dto.source,
         record_type: dto.record_type,
         external_record_id: dto.external_record_id,
-        activity_record_id: existing.activity_record?.id || null,
+        activity_record_id: existing?.activity_record?.id || null,
       };
     }
 
@@ -145,21 +169,13 @@ export class FitnessSyncService {
       await this.dailyLogsService.recalculateTotalKcal(dailyLog.id);
     }
 
-    const syncEvent = this.syncEventRepository.create({
-      user,
-      source: dto.source,
-      record_type: dto.record_type,
-      external_record_id: dto.external_record_id,
-      payload: dto as unknown as Record<string, unknown>,
+    // FIX 3: Link the saved ActivityRecord to the FitnessSyncEvent row we already inserted above,
+    // instead of trying to insert a second FitnessSyncEvent.
+    await this.syncEventRepository.update(syncEventId, {
       activity_record: savedRecord,
     });
 
-    await this.syncEventRepository.save(syncEvent);
-
-    if (dto.source === FitnessSyncSource.HEALTH_CONNECT) {
-      user.health_connect_last_synced_at = new Date();
-      await this.userRepository.save(user);
-    }
+    await this.updateLastSyncedAt(user, dto.source);
 
     return {
       status: 'created',
@@ -186,7 +202,8 @@ export class FitnessSyncService {
     }
     await this.dailyLogsService.save(dailyLog);
 
-    await this.saveSyncEventAndUpdateTimestamp(user, dto);
+    // FIX 4: Only update the timestamp here since syncEvent was already inserted in syncOne().
+    await this.updateLastSyncedAt(user, dto.source);
 
     return {
       status: 'created',
@@ -213,7 +230,8 @@ export class FitnessSyncService {
     }
     await this.dailyLogsService.save(dailyLog);
 
-    await this.saveSyncEventAndUpdateTimestamp(user, dto);
+    // FIX 4: Only update the timestamp here since syncEvent was already inserted in syncOne().
+    await this.updateLastSyncedAt(user, dto.source);
 
     return {
       status: 'created',
@@ -224,18 +242,10 @@ export class FitnessSyncService {
     };
   }
 
-  private async saveSyncEventAndUpdateTimestamp(user: User, dto: SyncFitnessRecordDto) {
-    const syncEvent = this.syncEventRepository.create({
-      user,
-      source: dto.source,
-      record_type: dto.record_type,
-      external_record_id: dto.external_record_id,
-      payload: dto as unknown as Record<string, unknown>,
-      activity_record: null,
-    });
-    await this.syncEventRepository.save(syncEvent);
-
-    if (dto.source === FitnessSyncSource.HEALTH_CONNECT) {
+  // FIX 5: Replaced saveSyncEventAndUpdateTimestamp() with updateLastSyncedAt()
+  // to avoid inserting a duplicate FitnessSyncEvent.
+  private async updateLastSyncedAt(user: User, source: FitnessSyncSource) {
+    if (source === FitnessSyncSource.HEALTH_CONNECT) {
       user.health_connect_last_synced_at = new Date();
       await this.userRepository.save(user);
     }
