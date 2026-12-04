@@ -3,11 +3,11 @@
 !requirements.txt
 !healthpal_ai/
 !healthpal_ai/**
+!healthpal_*.py
 !config/
 !config/**
 !models/
-!models/model-manifest.json
-!models/model-card.json
+!models/*.json
 !third_party/
 !third_party/**
 !LICENSE

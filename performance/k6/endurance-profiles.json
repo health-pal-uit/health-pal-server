@@ -1,0 +1,54 @@
+{
+  "version": "healthpal-recognition-extended-v1",
+  "scope": "Local authenticated P1 recognition only; same five fixed photos and frozen release. Not a platform-wide or accuracy evaluation.",
+  "stress": {
+    "executor": "ramping-vus",
+    "startVUs": 1,
+    "think_seconds": 0.25,
+    "stages": [
+      { "duration": "30s", "target": 1, "label": "baseline" },
+      { "duration": "15s", "target": 2, "label": "ramp2" },
+      { "duration": "45s", "target": 2, "label": "hold2" },
+      { "duration": "15s", "target": 4, "label": "ramp4" },
+      { "duration": "45s", "target": 4, "label": "hold4" },
+      { "duration": "15s", "target": 8, "label": "ramp8" },
+      { "duration": "45s", "target": 8, "label": "hold8" },
+      { "duration": "15s", "target": 16, "label": "ramp16" },
+      { "duration": "45s", "target": 16, "label": "hold16" },
+      { "duration": "15s", "target": 1, "label": "ramp-recovery" },
+      { "duration": "60s", "target": 1, "label": "recovery" }
+    ],
+    "diagnostic_p95_ms": 5000,
+    "diagnostic_error_rate": 0.05
+  },
+  "spike": {
+    "executor": "ramping-vus",
+    "startVUs": 1,
+    "think_seconds": 0.25,
+    "stages": [
+      { "duration": "30s", "target": 1, "label": "baseline" },
+      { "duration": "1s", "target": 16, "label": "spike-up" },
+      { "duration": "20s", "target": 16, "label": "peak" },
+      { "duration": "1s", "target": 1, "label": "spike-down" },
+      { "duration": "60s", "target": 1, "label": "recovery" }
+    ],
+    "diagnostic_p95_ms": 5000,
+    "diagnostic_error_rate": 0.05
+  },
+  "soak": {
+    "executor": "constant-vus",
+    "vus": 1,
+    "duration": "4h",
+    "think_seconds": 2,
+    "diagnostic_p95_ms": 2000,
+    "diagnostic_error_rate": 0.01
+  },
+  "interpretation": "Diagnostic budgets chosen prospectively for these runs; not inherited thesis or production SLOs. Report failures, recovery and achieved throughput. Reaching 16 VUs without errors does not establish a maximum capacity.",
+  "resource_sampling_seconds": 15,
+  "stop_conditions": {
+    "minimum_free_ram_mb": 1024,
+    "minimum_free_disk_mb": 1024,
+    "consecutive_http_failures": 20,
+    "contract_mismatches": 1
+  }
+}

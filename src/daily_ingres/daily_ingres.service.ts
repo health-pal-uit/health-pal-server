@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { CreateDailyIngreDto } from './dto/create-daily_ingre.dto';
 import { UpdateDailyIngreDto } from './dto/update-daily_ingre.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -6,7 +6,6 @@ import { DailyIngre } from './entities/daily_ingre.entity';
 import { DeleteResult, Repository } from 'typeorm';
 import { DailyLog } from 'src/daily_logs/entities/daily_log.entity';
 import { Ingredient } from 'src/ingredients/entities/ingredient.entity';
-import { Macros } from 'src/helpers/types/macro.type';
 import { DailyLogsService } from 'src/daily_logs/daily_logs.service';
 
 @Injectable()
@@ -59,21 +58,9 @@ export class DailyIngresService {
     if (!dailyLog) {
       throw new Error('Daily log not found');
     }
-    const scale = createDailyIngreDto.quantity_kg * 10; // kg -> 100gr
-
-    const macros = {
-      total_kcal: ingredient.kcal_per_100gr * scale,
-      total_protein_gr: ingredient.protein_per_100gr * scale,
-      total_fat_gr: ingredient.fat_per_100gr * scale,
-      total_carbs_gr: ingredient.carbs_per_100gr * scale,
-      total_fiber_gr: ingredient.fiber_per_100gr * scale,
-    } satisfies Pick<
-      CreateDailyIngreDto,
-      'total_kcal' | 'total_protein_gr' | 'total_fat_gr' | 'total_carbs_gr' | 'total_fiber_gr'
-    >;
     const payload: CreateDailyIngreDto = {
       ...createDailyIngreDto,
-      ...macros,
+      ...this.portionNutrition(ingredient, createDailyIngreDto.quantity_kg),
       logged_at: createDailyIngreDto.logged_at ?? new Date(),
     };
     const dailyIngre = this.dailyIngreRepository.create({
@@ -98,52 +85,77 @@ export class DailyIngresService {
     return { data, total, page, limit };
   }
 
-  async findOneOwned(id: string, userId: string): Promise<DailyIngre | null> {
-    return await this.dailyIngreRepository
-      .findOne({ where: { id }, relations: { daily_log: true } })
-      .then((dailyIngre) => {
-        if (dailyIngre?.daily_log.user.id !== userId) {
-          throw new ForbiddenException('Access denied');
-        }
-        return dailyIngre;
-      });
+  async findOneOwned(id: string, userId: string): Promise<DailyIngre> {
+    const entry = await this.dailyIngreRepository.findOne({
+      where: { id, daily_log: { user: { id: userId } } },
+      relations: { daily_log: true, ingredient: true },
+    });
+    if (!entry) {
+      throw new ForbiddenException('Access denied');
+    }
+    return entry;
   }
 
   async updateOneOwned(id: string, updateDailyIngreDto: UpdateDailyIngreDto, userId: string) {
-    const dailyIngre = await this.findOneOwned(id, userId);
-    if (!dailyIngre) {
-      throw new ForbiddenException('Access denied');
+    const { ingredient_id, daily_log_id, ...patch } = updateDailyIngreDto;
+    if (ingredient_id != null || daily_log_id != null) {
+      throw new BadRequestException('The ingredient and diary for a logged entry are fixed');
     }
-    const dailyLogId = dailyIngre.daily_log?.id;
-    await this.dailyIngreRepository.update(
-      { id, daily_log: { user: { id: userId } } },
-      updateDailyIngreDto,
-    );
-
-    // Recalculate daily log macros after update
-    if (dailyLogId) {
-      await this.dailyLogsService.recalculateDailyLogMacros(dailyLogId);
+    const quantityKg = patch.quantity_kg;
+    if (quantityKg !== undefined && (!Number.isFinite(quantityKg) || quantityKg <= 0)) {
+      throw new BadRequestException('Ingredient weight must be greater than zero');
     }
 
-    return await this.findOneOwned(id, userId);
+    return this.mutateOwned(id, userId, async (entries, entry) => {
+      Object.assign(entry, patch);
+      if (quantityKg !== undefined) {
+        if (!entry.ingredient) {
+          throw new BadRequestException('The logged ingredient has no catalogue entry');
+        }
+        Object.assign(entry, this.portionNutrition(entry.ingredient, quantityKg));
+      }
+      return entries.save(entry);
+    });
   }
 
   async removeOwned(id: string, userId: string): Promise<DeleteResult> {
-    const dailyIngre = await this.findOneOwned(id, userId);
-    if (!dailyIngre) {
-      throw new ForbiddenException('Access denied');
-    }
-    const dailyLogId = dailyIngre.daily_log?.id;
-    const result = await this.dailyIngreRepository.delete({
-      id,
-      daily_log: { user: { id: userId } },
+    return this.mutateOwned(id, userId, (entries, entry) => entries.delete(entry.id));
+  }
+
+  private async mutateOwned<T>(
+    id: string,
+    userId: string,
+    mutate: (entries: Repository<DailyIngre>, entry: DailyIngre) => Promise<T>,
+  ): Promise<T> {
+    const ownedEntry = await this.findOneOwned(id, userId);
+    const dailyLogId = ownedEntry.daily_log.id;
+
+    return this.dailyIngreRepository.manager.transaction(async (manager) => {
+      const logs = manager.getRepository(DailyLog);
+      // Match the meal update lock so edits to the same day's totals serialize.
+      await logs.findOne({ where: { id: dailyLogId }, lock: { mode: 'pessimistic_write' } });
+      const entries = manager.getRepository(DailyIngre);
+      const entry = await entries.findOne({
+        where: { id, daily_log: { id: dailyLogId, user: { id: userId } } },
+        relations: { ingredient: true, daily_log: true },
+      });
+      if (!entry) {
+        throw new ForbiddenException('Access denied');
+      }
+      const result = await mutate(entries, entry);
+      await this.dailyLogsService.recalculateDailyLogMacros(dailyLogId, logs);
+      return result;
     });
+  }
 
-    // Recalculate daily log macros after deletion
-    if (dailyLogId) {
-      await this.dailyLogsService.recalculateDailyLogMacros(dailyLogId);
-    }
-
-    return result;
+  private portionNutrition(ingredient: Ingredient, quantityKg: number) {
+    const portionsOf100Grams = quantityKg * 10;
+    return {
+      total_kcal: (ingredient.kcal_per_100gr ?? 0) * portionsOf100Grams,
+      total_protein_gr: (ingredient.protein_per_100gr ?? 0) * portionsOf100Grams,
+      total_fat_gr: (ingredient.fat_per_100gr ?? 0) * portionsOf100Grams,
+      total_carbs_gr: (ingredient.carbs_per_100gr ?? 0) * portionsOf100Grams,
+      total_fiber_gr: (ingredient.fiber_per_100gr ?? 0) * portionsOf100Grams,
+    };
   }
 }

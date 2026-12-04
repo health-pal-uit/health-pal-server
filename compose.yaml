@@ -32,12 +32,20 @@ services:
     environment:
       HEALTHPAL_DEVICE: cpu
       HEALTHPAL_MODEL_PATH: /app/models/healthpal-selected-92.pt
+      HEALTHPAL_MODEL_BUNDLE: ${HEALTHPAL_AI_BUNDLE_PATH:-}
+      HEALTHPAL_AI_ADMIN_TOKEN: ${HEALTHPAL_AI_ADMIN_TOKEN:-}
       YOLO_CONFIG_DIR: /tmp/ultralytics
       MPLCONFIGDIR: /tmp/matplotlib
     volumes:
       - type: bind
         source: ${HEALTHPAL_MODEL_FILE:-../healthpal-ai-service/models/healthpal-selected-92.pt}
         target: /app/models/healthpal-selected-92.pt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HEALTHPAL_AI_ARTIFACT_DIR:-../healthpal-ai-service/models}
+        target: /opt/healthpal-models
         read_only: true
         bind:
           create_host_path: false
@@ -71,6 +79,7 @@ services:
       DB_PORT: 5432
       HEALTHPAL_AI_BASE_URL: http://healthpal-ai:8001
       HEALTHPAL_AI_TIMEOUT_MS: ${HEALTHPAL_AI_TIMEOUT_MS:-10000}
+      HEALTHPAL_AI_ADMIN_TOKEN: ${HEALTHPAL_AI_ADMIN_TOKEN:-}
       # Optional legacy /analyze service continues to run separately on the host.
       FOOD_VISION_URL: ${FOOD_VISION_CONTAINER_URL:-http://host.docker.internal:5000/analyze}
     extra_hosts:

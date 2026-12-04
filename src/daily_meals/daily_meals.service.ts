@@ -71,21 +71,9 @@ export class DailyMealsService {
         throw new Error('Meal has no serving size defined');
       }
       const kgPerServing = meal && meal.serving_gr ? meal.serving_gr / 1000 : 0;
-      const scale = effectiveServing * kgPerServing * 10; // kg -> 100gr
-
-      const macros = {
-        total_kcal: meal ? (meal.kcal_per_100gr ?? 0) * scale : 0,
-        total_protein_gr: meal ? (meal.protein_per_100gr ?? 0) * scale : 0,
-        total_fat_gr: meal ? (meal.fat_per_100gr ?? 0) * scale : 0,
-        total_carbs_gr: meal ? (meal.carbs_per_100gr ?? 0) * scale : 0,
-        total_fiber_gr: meal ? (meal.fiber_per_100gr ?? 0) * scale : 0,
-      } satisfies Pick<
-        CreateDailyMealDto,
-        'total_kcal' | 'total_protein_gr' | 'total_fat_gr' | 'total_carbs_gr' | 'total_fiber_gr'
-      >;
       const payload: CreateDailyMealDto = {
         ...createDailyMealDto,
-        ...macros,
+        ...this.mealNutrition(meal, effectiveServing * kgPerServing),
         meal_type: normalizedMealType as any,
         logged_at: effectiveLoggedAt,
         serving: effectiveServing,
@@ -99,21 +87,9 @@ export class DailyMealsService {
       await this.dailyLogsService.recalculateDailyLogMacros(dailyLog.id);
       return saved;
     } else if (effectiveQuantity) {
-      const scale = effectiveQuantity * 10; // kg -> 100gr
-
-      const macros = {
-        total_kcal: meal ? (meal.kcal_per_100gr ?? 0) * scale : 0,
-        total_protein_gr: meal ? (meal.protein_per_100gr ?? 0) * scale : 0,
-        total_fat_gr: meal ? (meal.fat_per_100gr ?? 0) * scale : 0,
-        total_carbs_gr: meal ? (meal.carbs_per_100gr ?? 0) * scale : 0,
-        total_fiber_gr: meal ? (meal.fiber_per_100gr ?? 0) * scale : 0,
-      } satisfies Pick<
-        CreateDailyMealDto,
-        'total_kcal' | 'total_protein_gr' | 'total_fat_gr' | 'total_carbs_gr' | 'total_fiber_gr'
-      >;
       const payload: CreateDailyMealDto = {
         ...createDailyMealDto,
-        ...macros,
+        ...this.mealNutrition(meal, effectiveQuantity),
         meal_type: normalizedMealType as any,
         logged_at: effectiveLoggedAt,
         quantity_kg: effectiveQuantity,
@@ -171,21 +147,69 @@ export class DailyMealsService {
     updateDailyMealDto: UpdateDailyMealDto,
     userId: string,
   ): Promise<DailyMeal | null> {
-    const dailyMeal = await this.findOneOwned(id, userId);
-    if (!dailyMeal) {
+    const ownedMeal = await this.findOneOwned(id, userId);
+    if (!ownedMeal?.daily_log?.id) {
       throw new ForbiddenException('Access denied');
     }
-    const dailyLogId = dailyMeal.daily_log?.id;
-
-    Object.assign(dailyMeal, updateDailyMealDto);
-    const updated = await this.dailyMealsRepository.save(dailyMeal);
-
-    // Recalculate daily log macros after update
-    if (dailyLogId) {
-      await this.dailyLogsService.recalculateDailyLogMacros(dailyLogId);
+    const dailyLogId = ownedMeal.daily_log.id;
+    const quantityKg = updateDailyMealDto.quantity_kg;
+    if (quantityKg != null && (!Number.isFinite(quantityKg) || quantityKg <= 0)) {
+      throw new BadRequestException('Meal weight must be greater than zero');
     }
 
-    return updated;
+    return this.dailyMealsRepository.manager.transaction(async (manager) => {
+      const logs = manager.getRepository(DailyLog);
+      // Serialize edits to the same diary before reading its meal and rebuilding its totals.
+      await logs.findOne({ where: { id: dailyLogId }, lock: { mode: 'pessimistic_write' } });
+      const meals = manager.getRepository(DailyMeal);
+      const dailyMeal = await meals.findOne({
+        where: { id, daily_log: { id: dailyLogId, user: { id: userId } } },
+        relations: { meal: true, daily_log: { user: true } },
+      });
+      if (!dailyMeal) {
+        throw new ForbiddenException('Access denied');
+      }
+
+      if (quantityKg != null) {
+        const nutrition = this.portionNutrition(dailyMeal, quantityKg, updateDailyMealDto);
+        Object.assign(dailyMeal, updateDailyMealDto, nutrition, { serving: null });
+      } else {
+        Object.assign(dailyMeal, updateDailyMealDto);
+      }
+
+      const updated = await meals.save(dailyMeal);
+      await this.dailyLogsService.recalculateDailyLogMacros(dailyLogId, logs);
+      return updated;
+    });
+  }
+
+  private mealNutrition(meal: Meal | null, quantityKg: number) {
+    const portionsOf100Grams = quantityKg * 10;
+    return {
+      total_kcal: (meal?.kcal_per_100gr ?? 0) * portionsOf100Grams,
+      total_protein_gr: (meal?.protein_per_100gr ?? 0) * portionsOf100Grams,
+      total_fat_gr: (meal?.fat_per_100gr ?? 0) * portionsOf100Grams,
+      total_carbs_gr: (meal?.carbs_per_100gr ?? 0) * portionsOf100Grams,
+      total_fiber_gr: (meal?.fiber_per_100gr ?? 0) * portionsOf100Grams,
+    };
+  }
+
+  private portionNutrition(dailyMeal: DailyMeal, quantityKg: number, update: UpdateDailyMealDto) {
+    if (dailyMeal.meal) {
+      return this.mealNutrition(dailyMeal.meal, quantityKg);
+    }
+    const previousKg = dailyMeal.quantity_kg;
+    if (!Number.isFinite(previousKg) || previousKg <= 0) {
+      throw new BadRequestException('The previous meal weight is unavailable');
+    }
+    const ratio = quantityKg / previousKg;
+    return {
+      total_kcal: update.total_kcal ?? dailyMeal.total_kcal * ratio,
+      total_protein_gr: update.total_protein_gr ?? dailyMeal.total_protein_gr * ratio,
+      total_fat_gr: update.total_fat_gr ?? dailyMeal.total_fat_gr * ratio,
+      total_carbs_gr: update.total_carbs_gr ?? dailyMeal.total_carbs_gr * ratio,
+      total_fiber_gr: update.total_fiber_gr ?? dailyMeal.total_fiber_gr * ratio,
+    };
   }
 
   async removeOwned(id: string, userId: string): Promise<DailyMeal | null> {

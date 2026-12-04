@@ -8,6 +8,7 @@ import { ReqUserType } from '../types/req.type';
 import { RoleLevel } from '../enums/role-level.enum';
 import { createClient, type User as SupabaseUser } from '@supabase/supabase-js';
 import { UsersService } from 'src/users/users.service';
+import { hasAdminAssurance } from '../admin-auth.service';
 
 @Injectable()
 export class SupabaseStrategy extends PassportStrategy(SupabaseAuthStrategy, 'supabase') {
@@ -63,13 +64,21 @@ export class SupabaseStrategy extends PassportStrategy(SupabaseAuthStrategy, 'su
 
     const roleName = userInDB.role?.name || 'user';
 
+    const aal = hasAdminAssurance(token) ? 'aal2' : 'aal1';
+    if (roleName === 'admin' && (aal !== 'aal2' || userInDB.id !== data.user.id)) {
+      return this.fail('Admin authenticator verification required', 401);
+    }
+
     if (roleName === 'expert' && !userInDB.expert) {
       return this.fail('Expert profile not found', 401);
     }
 
     const roleLevel = this.getRoleLevel(roleName);
 
-    this.success({ id: data.user.id, email: data.user.email, role: roleName, roleLevel }, null); // this is ReqUserType
+    this.success(
+      { id: data.user.id, email: data.user.email, role: roleName, roleLevel, aal },
+      null,
+    );
   }
 
   private getRoleLevel(roleName: string): RoleLevel {

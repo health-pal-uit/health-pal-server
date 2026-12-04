@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Wallet } from './entities/wallet.entity';
@@ -55,39 +59,49 @@ export class WalletsService {
     let wallet = await this.findByUserId(userId);
     if (!wallet) {
       const { address } = ethers.Wallet.createRandom();
-      wallet = await this.walletsRepository.save(
-        this.walletsRepository.create({
+      await this.walletsRepository
+        .createQueryBuilder()
+        .insert()
+        .values({
           user: { id: userId } as User,
           address,
           chain_id: 'sepolia',
           token_balance_cache: 0,
-        }),
+        })
+        .orIgnore()
+        .execute();
+      wallet = await this.findByUserId(userId);
+      if (!wallet) throw new InternalServerErrorException('Wallet creation could not be confirmed');
+    }
+
+    const onChain = this.blockchainService.isEnabled();
+    const txHash = onChain
+      ? await this.blockchainService.rewardUser(wallet.address, tokenAmount)
+      : null;
+    if (onChain && !txHash) {
+      throw new ServiceUnavailableException('The on-chain top-up could not be confirmed');
+    }
+    const chainBalance = txHash ? await this.blockchainService.getBalance(wallet.address) : null;
+    const { tx, newBalance } = await this.walletsRepository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Wallet);
+      if (!onChain) {
+        await repo.increment({ id: wallet.id }, 'token_balance_cache', tokenAmount);
+      } else if (chainBalance !== null) {
+        await repo.update(wallet.id, { token_balance_cache: Number(chainBalance) });
+      }
+      const updated = await repo.findOneByOrFail({ id: wallet.id });
+      const credit = await this.tokenTransactionsService.record(
+        wallet,
+        TokenTransactionType.CREDIT,
+        tokenAmount,
+        txHash,
+        undefined,
+        txHash ? 'Top-up (on-chain Sepolia)' : 'Top-up (off-chain simulated)',
+        TokenTransactionStatus.SUCCESS,
+        manager,
       );
-    }
-
-    // attempt on-chain mint; returns null when blockchain env vars not configured
-    const txHash = await this.blockchainService.rewardUser(wallet.address, tokenAmount);
-
-    // top-up is always recorded as SUCCESS — simulated operation by design
-    const tx = await this.tokenTransactionsService.record(
-      wallet,
-      TokenTransactionType.CREDIT,
-      tokenAmount,
-      txHash,
-      undefined,
-      txHash ? 'Top-up (on-chain Sepolia)' : 'Top-up (off-chain simulated)',
-      TokenTransactionStatus.SUCCESS,
-    );
-
-    // derive new balance: refresh from chain when available, otherwise increment cache
-    let newBalance: number;
-    if (txHash) {
-      const onChain = await this.blockchainService.getBalance(wallet.address);
-      newBalance = parseFloat(onChain);
-    } else {
-      newBalance = wallet.token_balance_cache + tokenAmount;
-    }
-    await this.updateBalanceCache(wallet.id, newBalance);
+      return { tx: credit, newBalance: updated.token_balance_cache };
+    });
 
     return {
       wallet_address: wallet.address,

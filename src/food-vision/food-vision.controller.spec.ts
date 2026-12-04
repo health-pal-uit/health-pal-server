@@ -1,9 +1,11 @@
 import { Test } from '@nestjs/testing';
 import type { Request } from 'express';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FoodVisionController } from './food-vision.controller';
 import { FoodVisionService } from './food-vision.service';
 import { FoodRecognitionPolicy, RecognizeFoodDto } from './dto/recognize-food.dto';
 import { SupabaseGuard } from 'src/auth/guards/supabase/supabase.guard';
+import { AdminSupabaseGuard } from 'src/auth/guards/supabase/admin-supabase.guard';
 
 describe('FoodVisionController', () => {
   let controller: FoodVisionController;
@@ -12,6 +14,8 @@ describe('FoodVisionController', () => {
     analyzeFoodImage: jest.fn(),
     recognizeFoodImage: jest.fn(),
     compareFoodImage: jest.fn(),
+    getRecognitionProfile: jest.fn(),
+    changeRecognitionProfile: jest.fn(),
   };
   const image = { buffer: Buffer.from('controller-fixture') } as Express.Multer.File;
   const request = { recognitionRequestId: 'controller-test' } as Request & {
@@ -25,6 +29,8 @@ describe('FoodVisionController', () => {
       providers: [{ provide: FoodVisionService, useValue: service }],
     })
       .overrideGuard(SupabaseGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(AdminSupabaseGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -62,5 +68,18 @@ describe('FoodVisionController', () => {
     service.compareFoodImage.mockResolvedValue({ results: [] });
     await expect(controller.compareFoodImage(image, request)).resolves.toEqual({ results: [] });
     expect(service.compareFoodImage).toHaveBeenCalledWith(image, 'controller-test');
+  });
+
+  it('requires the admin guard for both profile routes', async () => {
+    for (const handler of [controller.getRecognitionProfile, controller.changeRecognitionProfile]) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toContain(AdminSupabaseGuard);
+    }
+    await controller.getRecognitionProfile(request);
+    await controller.changeRecognitionProfile({ release_profile: 'main15-preview' }, request);
+    expect(service.getRecognitionProfile).toHaveBeenCalledWith('controller-test');
+    expect(service.changeRecognitionProfile).toHaveBeenCalledWith(
+      'main15-preview',
+      'controller-test',
+    );
   });
 });
