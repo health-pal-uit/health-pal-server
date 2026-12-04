@@ -6,9 +6,10 @@ import cookieParser from 'cookie-parser';
 import { ResponseInterceptor } from './helpers/interceptors/response.interceptor';
 import { SeedService } from './seed/seed.service';
 import { WalletMigrationService } from './seed/wallet-migration.service';
+import { NestExpressApplication } from '@nestjs/platform-express';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.use(cookieParser());
   app.useGlobalInterceptors(new ResponseInterceptor());
   app.useGlobalPipes(
@@ -50,6 +51,10 @@ async function bootstrap() {
     .build();
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, document);
+
+  // NestJS v10+ built-in helper
+  app.useBodyParser('json', { limit: '20mb' });
+  app.useBodyParser('urlencoded', { limit: '20mb', extended: true });
 
   await app.listen(process.env.PORT ?? 3001);
 }
