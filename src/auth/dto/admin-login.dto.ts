@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsObject, IsUUID, Matches, ValidateIf, ValidateNested } from 'class-validator';
+import { IsBoolean, IsObject, IsUUID, Matches, ValidateIf, ValidateNested } from 'class-validator';
 import { LoginDto } from './login.dto';
 
 class AuthenticatorCodeDto {
@@ -11,6 +11,10 @@ class AuthenticatorCodeDto {
 }
 
 export class AdminLoginDto extends LoginDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  setup?: boolean;
+
   @ValidateIf((_, value) => value !== undefined)
   @IsObject()
   @ValidateNested()

@@ -9,6 +9,7 @@ import {
   Query,
   Req,
   HttpCode,
+  Header,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AdminAuthService } from './admin-auth.service';
@@ -38,6 +39,7 @@ export class AuthController {
 
   @Post('admin/login')
   @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
   async signInAdmin(@Body() loginDto: AdminLoginDto) {
     return responseHelper({ data: await this.adminAuthService.signIn(loginDto) });
   }
