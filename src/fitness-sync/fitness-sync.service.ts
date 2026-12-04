@@ -99,7 +99,7 @@ export class FitnessSyncService {
         source: dto.source,
         record_type: dto.record_type,
         external_record_id: dto.external_record_id,
-        payload: dto as unknown as Record<string, unknown>,
+        payload: dto as unknown as Record<string, any>,
         activity_record: null,
       })
       .orIgnore()
