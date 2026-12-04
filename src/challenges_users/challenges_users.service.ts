@@ -216,8 +216,10 @@ export class ChallengesUsersService {
 
     // refresh balance from chain when available, otherwise increment cache
     if (txHash) {
-      const newBalance = parseFloat(await this.blockchainService.getBalance(wallet.address));
-      await this.walletsService.updateBalanceCache(wallet.id, newBalance);
+      const balance = await this.blockchainService.getBalance(wallet.address);
+      if (balance !== null) {
+        await this.walletsService.updateBalanceCache(wallet.id, Number(balance));
+      }
     } else {
       await this.walletsService.updateBalanceCache(
         wallet.id,

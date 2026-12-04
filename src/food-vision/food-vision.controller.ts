@@ -12,6 +12,7 @@ import {
   NestInterceptor,
   ParseFilePipe,
   Post,
+  Put,
   Query,
   Req,
   UploadedFile,
@@ -21,6 +22,7 @@ import {
 import { FoodVisionService } from './food-vision.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { SupabaseGuard } from 'src/auth/guards/supabase/supabase.guard';
+import { AdminSupabaseGuard } from 'src/auth/guards/supabase/admin-supabase.guard';
 import { CurrentUser } from 'src/helpers/decorators/current-user.decorator';
 import type { ReqUserType } from 'src/auth/types/req.type';
 import {
@@ -36,6 +38,7 @@ import { randomUUID } from 'node:crypto';
 import { catchError, throwError } from 'rxjs';
 import type { Request, Response } from 'express';
 import { FoodRecognitionPolicy, RecognizeFoodDto } from './dto/recognize-food.dto';
+import { RecognitionProfileDto } from './dto/recognition-profile.dto';
 
 type RecognitionRequest = Request & { recognitionRequestId: string };
 const maxImageBytes = 10 * 1024 * 1024;
@@ -109,6 +112,30 @@ const imageBody = {
 @Controller('food-vision')
 export class FoodVisionController {
   constructor(private readonly foodVisionService: FoodVisionService) {}
+
+  @Get('admin/profile')
+  @UseGuards(AdminSupabaseGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Read the active recognition mode' })
+  @UseInterceptors(new RecognitionRequestContext())
+  getRecognitionProfile(@Req() request: RecognitionRequest) {
+    return this.foodVisionService.getRecognitionProfile(request.recognitionRequestId);
+  }
+
+  @Put('admin/profile')
+  @UseGuards(AdminSupabaseGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Switch the active recognition mode until the AI service restarts' })
+  @UseInterceptors(new RecognitionRequestContext())
+  changeRecognitionProfile(
+    @Body() body: RecognitionProfileDto,
+    @Req() request: RecognitionRequest,
+  ) {
+    return this.foodVisionService.changeRecognitionProfile(
+      body.release_profile,
+      request.recognitionRequestId,
+    );
+  }
 
   @UseGuards(SupabaseGuard)
   @Post('analyze')

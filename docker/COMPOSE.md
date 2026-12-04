@@ -24,6 +24,21 @@ This starts **NestJS, the selected CPU AI service, PostgreSQL, Loki, Alloy and G
 
 No change to your existing cloud credentials is required. `HEALTHPAL_AI_SOURCE`, `HEALTHPAL_AI_DOCKERFILE` and `HEALTHPAL_MODEL_FILE` optionally override source/model locations. The Compose backend overrides its AI URL to **`http://healthpal-ai:8001`**, using Docker service discovery.
 
+To enable the Admin Web model switch, place the verified
+`healthpal-main10-main15-v1.pt` bundle in the AI repository's `models/`
+directory and configure these private settings in the backend `.env`:
+
+```dotenv
+HEALTHPAL_AI_ADMIN_TOKEN=<random service token of at least 32 characters>
+HEALTHPAL_AI_BUNDLE_PATH=/opt/healthpal-models/healthpal-main10-main15-v1.pt
+```
+
+Compose shares the token with the AI worker and mounts the model directory
+read-only. Override the directory with `HEALTHPAL_AI_ARTIFACT_DIR`.
+Rebuild the backend and AI with `docker compose up -d --build healthpal-ai health-pal-server`.
+The AI worker starts in the 10-food mode and keeps an admin-selected mode
+until that worker restarts.
+
 ## Open / check
 
 | Service             | Address                                                             |

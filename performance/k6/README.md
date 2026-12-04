@@ -83,6 +83,8 @@ The script verifies the model SHA, frozen versions, candidate floor **0.05**, ac
 
 ## Scope and files
 
+Stress, spike and the four-hour soak use the separate [extended-test guide](EXTENDED-TESTS.md). `test.js` keeps the original bounded 60-request benchmark.
+
 - [workload.json](workload.json): release lock, four profiles, photo hashes and historical predictions. Historical labels/confidences are reference only, not exact runtime assertions.
 - [fixtures/attribution.json](fixtures/attribution.json): source and licence notices for the five unchanged photos. The Sushi filename describes a saved detector output; its source category is bánh khọt.
 - [BASELINE-2026-11-22.md](BASELINE-2026-11-22.md): completed live benchmark summary, recorded before this repository packaging.

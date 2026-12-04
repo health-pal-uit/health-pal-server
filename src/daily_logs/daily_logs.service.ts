@@ -64,8 +64,11 @@ export class DailyLogsService {
   }
 
   // add burn kcal later (from activity records)
-  async recalculateDailyLogMacros(dailyLogId: string): Promise<void> {
-    const dailyLog = await this.dailyLogRepository.findOne({
+  async recalculateDailyLogMacros(
+    dailyLogId: string,
+    repository = this.dailyLogRepository,
+  ): Promise<void> {
+    const dailyLog = await repository.findOne({
       where: { id: dailyLogId },
       relations: { daily_ingres: true, daily_meals: true },
     });
@@ -104,7 +107,7 @@ export class DailyLogsService {
 
     // implement activity records kcal later
 
-    await this.dailyLogRepository.save(dailyLog);
+    await repository.save(dailyLog);
   }
 
   async recalculateTotalKcal(dailyLogId: string): Promise<void> {

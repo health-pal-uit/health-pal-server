@@ -109,6 +109,12 @@ export class AuthService {
     return { message: 'Logged out successfully' };
   }
 
+  async logOutAdmin(token: string): Promise<{ message: string }> {
+    const { error } = await this.supabase.auth.admin.signOut(token, 'local');
+    if (error) throw new BadRequestException('Could not end the admin session');
+    return { message: 'Logged out successfully' };
+  }
+
   async resetPassword(email: string): Promise<{ message: string }> {
     const { data, error } = await this.supabase.auth.resetPasswordForEmail(email, {
       redirectTo: 'http://localhost:3001/auth/reset-password', // Frontend reset password page

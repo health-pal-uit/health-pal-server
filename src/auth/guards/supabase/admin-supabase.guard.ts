@@ -23,6 +23,9 @@ export class AdminSupabaseGuard extends AuthGuard('supabase') implements CanActi
     if ((user.roleLevel ?? 0) < RoleLevel.ADMIN) {
       throw new ForbiddenException('Admin access required');
     }
+    if (user.aal !== 'aal2') {
+      throw new ForbiddenException('Admin authenticator verification required');
+    }
 
     return user;
   }

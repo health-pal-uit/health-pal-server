@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import {
   TokenTransaction,
   TokenTransactionStatus,
@@ -23,10 +23,12 @@ export class TokenTransactionsService {
     referenceId?: string,
     note?: string,
     statusOverride?: TokenTransactionStatus,
+    manager?: EntityManager,
   ): Promise<TokenTransaction> {
     const status =
       statusOverride ?? (txHash ? TokenTransactionStatus.SUCCESS : TokenTransactionStatus.FAILED);
-    const tx = this.repo.create({
+    const repo = manager ? manager.getRepository(TokenTransaction) : this.repo;
+    const tx = repo.create({
       wallet,
       type,
       amount,
@@ -35,7 +37,7 @@ export class TokenTransactionsService {
       reference_id: referenceId ?? null,
       note: note ?? null,
     });
-    return this.repo.save(tx);
+    return repo.save(tx);
   }
 
   async findByUserId(

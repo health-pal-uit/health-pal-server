@@ -6,6 +6,7 @@ import { UsersModule } from 'src/users/users.module';
 import { PassportModule } from '@nestjs/passport';
 import { SupabaseStrategy } from './strategies/supabase-strategy';
 import { GoogleStrategy } from './strategies/google-strategy';
+import { AdminAuthService } from './admin-auth.service';
 
 @Global()
 @Module({
@@ -15,7 +16,7 @@ import { GoogleStrategy } from './strategies/google-strategy';
     PassportModule.register({ defaultStrategy: 'supabase' }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, SupabaseStrategy, GoogleStrategy],
+  providers: [AuthService, AdminAuthService, SupabaseStrategy, GoogleStrategy],
   exports: [AuthService, PassportModule, SupabaseStrategy, GoogleStrategy],
 })
 export class AuthModule {}

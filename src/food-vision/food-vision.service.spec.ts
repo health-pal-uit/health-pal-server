@@ -229,4 +229,34 @@ describe('FoodVisionService recognition adapter', () => {
     ).rejects.toMatchObject({ status: 503 });
     expect(post).not.toHaveBeenCalled();
   });
+
+  it('uses the private service credential and requires a confirmed mode', async () => {
+    const request = jest.spyOn(axios, 'request');
+    config.set('HEALTHPAL_AI_ADMIN_TOKEN', 'test-service-token-'.repeat(2));
+    request.mockResolvedValue(response({ release_profile: 'main10', ready: true }));
+    await expect(service.getRecognitionProfile(requestId)).resolves.toEqual({
+      release_profile: 'main10',
+    });
+    await expect(
+      service.changeRecognitionProfile('main15-preview', requestId),
+    ).rejects.toMatchObject({
+      status: 502,
+    });
+    request.mockResolvedValue(response({ release_profile: 'main15-preview', ready: true }));
+    await expect(service.changeRecognitionProfile('main15-preview', requestId)).resolves.toEqual({
+      release_profile: 'main15-preview',
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        url: 'http://127.0.0.1:8001/internal/v1/recognition-profile',
+        method: 'PUT',
+        data: { release_profile: 'main15-preview' },
+        headers: {
+          Authorization: 'Bearer test-service-token-test-service-token-',
+          'X-Request-ID': requestId,
+        },
+        maxRedirects: 0,
+      }),
+    );
+  });
 });

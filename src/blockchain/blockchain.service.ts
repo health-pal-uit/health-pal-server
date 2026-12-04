@@ -60,14 +60,18 @@ export class BlockchainService implements OnModuleInit {
     }
   }
 
-  async getBalance(walletAddress: string): Promise<string> {
-    if (!this.enabled) return '0';
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  async getBalance(walletAddress: string): Promise<string | null> {
+    if (!this.enabled) return null;
     try {
       const balance = await this.contract.balanceOf(walletAddress);
       return ethers.formatUnits(balance, 18);
     } catch (err) {
       this.logger.error(`getBalance failed: ${err.message}`);
-      return '0';
+      return null;
     }
   }
 }

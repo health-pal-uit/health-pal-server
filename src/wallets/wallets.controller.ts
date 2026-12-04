@@ -29,6 +29,13 @@ export class WalletsController {
     }
 
     const onChainBalance = await this.blockchainService.getBalance(wallet.address);
+    if (onChainBalance === null) {
+      return {
+        address: wallet.address,
+        balance: String(wallet.token_balance_cache),
+        balance_cache: wallet.token_balance_cache,
+      };
+    }
     const parsed = parseFloat(onChainBalance);
     if (parsed !== wallet.token_balance_cache) {
       await this.walletsService.updateBalanceCache(wallet.id, parsed);

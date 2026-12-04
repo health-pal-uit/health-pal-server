@@ -1,9 +1,24 @@
-import { Controller, Get, Post, Body, Param, UseGuards, Res, Query, Req } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  UseGuards,
+  Res,
+  Query,
+  Req,
+  HttpCode,
+} from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { AdminAuthService } from './admin-auth.service';
+import { AdminLoginDto } from './dto/admin-login.dto';
+import { AdminSupabaseGuard } from './guards/supabase/admin-supabase.guard';
 import { CreateUserDto } from 'src/users/dto/create-user.dto';
 import { LoginDto } from './dto/login.dto';
 import { SupabaseGuard } from './guards/supabase/supabase.guard';
-import type { Response } from 'express';
+import type { Request as ExpressRequest, Response } from 'express';
+import { ExtractJwt } from 'passport-jwt';
 import { GoogleGuard } from './guards/google/google.guard';
 import { ReqUserType } from './types/req.type';
 import { RoleLevel } from './enums/role-level.enum';
@@ -16,7 +31,30 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly adminAuthService: AdminAuthService,
+  ) {}
+
+  @Post('admin/login')
+  @HttpCode(200)
+  async signInAdmin(@Body() loginDto: AdminLoginDto) {
+    return responseHelper({ data: await this.adminAuthService.signIn(loginDto) });
+  }
+
+  @Get('admin/validate')
+  @UseGuards(AdminSupabaseGuard)
+  validateAdminSession() {
+    return responseHelper({ data: { valid: true } });
+  }
+
+  @Post('admin/logout')
+  @HttpCode(200)
+  @UseGuards(AdminSupabaseGuard)
+  async signOutAdmin(@Req() request: ExpressRequest) {
+    const token = ExtractJwt.fromAuthHeaderAsBearerToken()(request)!;
+    return responseHelper({ data: await this.authService.logOutAdmin(token) });
+  }
 
   @Post('signup')
   @ApiOperation({
